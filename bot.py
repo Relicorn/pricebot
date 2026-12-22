@@ -234,37 +234,4 @@ async def handle_url(message: Message):
     if not rows:
         log.warning("Нестандартный сайт: %s", url)
         await status.edit_text(
-            "Карточки товаров не нашлись. Сайт нестандартный — "
-            "нужна ручная настройка."
-        )
-        await notify_admin(
-            f"Нестандартный сайт\n"
-            f"пользователь: {u.id} (@{u.username or '—'})\n"
-            f"url: {url}"
-        )
-        return
-
-    with_price = sum(1 for r in rows if r["price"])
-    await status.edit_text(
-        f"Нашёл {len(rows)} позиций, из них с ценой {with_price}. Собираю файл..."
-    )
-
-    file = BufferedInputFile(to_csv_bytes(rows), filename="prices.csv")
-    await message.answer_document(
-        file,
-        caption=f"Готово: {len(rows)} позиций, с ценой {with_price}",
-    )
-    await status.delete()
-
-    log.info(
-        "OK user=%s url=%s rows=%s priced=%s sel=%s time=%ss",
-        u.id, url, len(rows), with_price, card_sel, elapsed,
-    )
-
-
-async def main():
-    await dp.start_polling(bot)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+            
