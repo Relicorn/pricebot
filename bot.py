@@ -6,7 +6,7 @@ import os
 import re
 import time
 from collections import defaultdict, deque
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin
 
 import requests
 from aiogram import Bot, Dispatcher, F
@@ -32,6 +32,12 @@ CARD_CANDIDATES = [
     ".item-card", ".product-tile", ".product-preview",
     "article", "li.item",
 ]
+
+BADGE_WORDS = {
+    "хит продаж", "новинка", "скидка", "акция", "распродажа",
+    "бестселлер", "топ", "выбор редакции", "подарок", "эксклюзив",
+    "предзаказ", "в наличии", "нет в наличии", "sale", "new", "hot",
+}
 
 PRICE_RE = re.compile(
     r"(\d[\d\s\u00a0.,]*)\s*(?:₽|руб\.?|р\.|rub|\$|€|£|usd|eur)",
@@ -98,21 +104,29 @@ def find_price(text: str) -> str:
     return clean_price(m.group(1))
 
 
-def find_title(card, fallback_text: str) -> str:
-    for tag in ("h1", "h2", "h3", "h4"):
-        el = card.find(tag)
-        if el:
-            t = el.get("title") or el.get_text(" ", strip=True)
-            if t:
-                return t.strip()
+def is_badge(text: str) -> bool:
+    t = text.strip().lower()
+    return t in BADGE_WORDS or len(t) < 4
 
+
+def find_title(card, fallback_text: str) -> str:
     link = card.find("a", title=True)
-    if link and link["title"].strip():
-        return link["title"].strip()
+    if link:
+        t = link["title"].strip()
+        if t and not is_badge(t):
+            return t
+
+    for tag in ("h1", "h2", "h3", "h4"):
+        for el in card.find_all(tag):
+            t = (el.get("title") or el.get_text(" ", strip=True)).strip()
+            if t and not is_badge(t):
+                return t
 
     img = card.find("img", alt=True)
-    if img and img["alt"].strip():
-        return img["alt"].strip()
+    if img:
+        t = img["alt"].strip()
+        if t and not is_badge(t):
+            return t
 
     text = re.sub(r"\s+", " ", fallback_text).strip()
     return text[:120]
@@ -160,6 +174,9 @@ def scrape(url: str):
             continue
 
         title = find_title(card, text)
+        if is_badge(title):
+            continue
+
         price = find_price(text)
         link = find_link(card, url)
 
@@ -234,4 +251,37 @@ async def handle_url(message: Message):
     if not rows:
         log.warning("Нестандартный сайт: %s", url)
         await status.edit_text(
-            
+            "Карточки товаров не нашлись. Сайт нестандартный — "
+            "нужна ручная настройка."
+        )
+        await notify_admin(
+            f"Нестандартный сайт\n"
+            f"пользователь: {u.id} (@{u.username or '—'})\n"
+            f"url: {url}"
+        )
+        return
+
+    with_price = sum(1 for r in rows if r["price"])
+    await status.edit_text(
+        f"Нашёл {len(rows)} позиций, из них с ценой {with_price}. Собираю файл..."
+    )
+
+    file = BufferedInputFile(to_csv_bytes(rows), filename="prices.csv")
+    await message.answer_document(
+        file,
+        caption=f"Готово: {len(rows)} позиций, с ценой {with_price}",
+    )
+    await status.delete()
+
+    log.info(
+        "OK user=%s url=%s rows=%s priced=%s sel=%s time=%ss",
+        u.id, url, len(rows), with_price, card_sel, elapsed,
+    )
+
+
+async def main():
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
